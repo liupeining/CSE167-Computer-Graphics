@@ -106,6 +106,19 @@ TMatrix3x3<T> inverse(const TMatrix3x3<T> &m) {
     return inv;
 }
 
+template<typename T>
+TMatrix3x3<T> lerp(const TMatrix3x3<T>& start, const TMatrix3x3<T>& end, T t) {
+    TMatrix3x3<T> result;
+
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            result(i, j) = (1.0 - t) * start(i, j) + t * end(i, j);
+        }
+    }
+    return result;
+}
+
+
 template <typename T>
 inline TMatrix3x3<T> operator*(const TMatrix3x3<T> &m0, const TMatrix3x3<T> &m1) {
     TMatrix3x3<T> ret;

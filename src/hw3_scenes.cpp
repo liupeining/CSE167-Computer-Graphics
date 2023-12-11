@@ -9,7 +9,7 @@ using json = nlohmann::json;
 namespace hw3 {
 
 TriangleMesh parse_ply(const fs::path &filename) {
-    std::ifstream ifs(filename);
+    std::ifstream ifs(filename, std::ios::binary);
     tinyply::PlyFile ply_file;
     ply_file.parse_header(ifs);
 
@@ -177,32 +177,53 @@ Matrix4x4 parse_transformation(const json &node) {
         // Transformation not specified, return identity.
         return F;
     }
-
     for (auto it = transform_it->begin(); it != transform_it->end(); it++) {
         if (auto scale_it = it->find("scale"); scale_it != it->end()) {
-            Vector3 scale = Vector3{
-                (*scale_it)[0], (*scale_it)[1], (*scale_it)[2]
-            };
-            // TODO (HW3.3): construct a scale matrix and composite with F
-            UNUSED(scale); // silence warning, feel free to remove it
-        } else if (auto rotate_it = it->find("rotate"); rotate_it != it->end()) {
+
+            Vector3 scale = Vector3{ (*scale_it)[0], (*scale_it)[1], (*scale_it)[2] };
+            Matrix4x4 scaleMatrix(
+                scale.x, 0.0, 0.0, 0.0,
+                0.0, scale.y, 0.0, 0.0,
+                0.0, 0.0, scale.z, 0.0,
+                0.0, 0.0, 0.0, 1.0
+            );
+            F = scaleMatrix * F;
+
+        }
+        else if (auto rotate_it = it->find("rotate"); rotate_it != it->end()) {
             Real angle = (*rotate_it)[0];
             Vector3 axis = normalize(Vector3{
                 (*rotate_it)[1], (*rotate_it)[2], (*rotate_it)[3]
-            });
-            // TODO (HW3.3): construct a rotation matrix and composite with F
-            UNUSED(angle); // silence warning, feel free to remove it
-            UNUSED(axis); // silence warning, feel free to remove it
-        } else if (auto translate_it = it->find("translate"); translate_it != it->end()) {
+                });
+            Real radians = angle * c_PI / 180.0;
+            Real c = cos(radians);
+            Real s = sin(radians);
+            Matrix4x4 rotateMatrix(
+                axis.x * axis.x + (1 - axis.x * axis.x) * c, axis.x * axis.y * (1 - c) - axis.z * s, axis.x * axis.z * (1 - c) + axis.y * s, 0.0,
+                axis.x * axis.y * (1 - c) + axis.z * s, axis.y * axis.y + (1 - axis.y * axis.y) * c, axis.y * axis.z * (1 - c) - axis.x * s, 0.0,
+                axis.x * axis.z * (1 - c) - axis.y * s, axis.y * axis.z * (1 - c) + axis.x * s, axis.z * axis.z + (1 - axis.z * axis.z) * c, 0.0,
+                0.0, 0.0, 0.0, 1.0
+            );
+            F = rotateMatrix * F;
+
+        }
+        else if (auto translate_it = it->find("translate"); translate_it != it->end()) {
             Vector3 translate = Vector3{
                 (*translate_it)[0], (*translate_it)[1], (*translate_it)[2]
             };
-            // TODO (HW3.3): construct a translation matrix and composite with F
-            UNUSED(translate); // silence warning, feel free to remove it
-        } else if (auto lookat_it = it->find("lookat"); lookat_it != it->end()) {
-            Vector3 position{0, 0, 0};
-            Vector3 target{0, 0, -1};
-            Vector3 up{0, 1, 0};
+            Matrix4x4 translateMatrix(
+                1.0, 0.0, 0.0, translate.x,
+                0.0, 1.0, 0.0, translate.y,
+                0.0, 0.0, 1.0, translate.z,
+                0.0, 0.0, 0.0, 1.0
+            );
+            F = translateMatrix * F;
+
+        }
+        else if (auto lookat_it = it->find("lookat"); lookat_it != it->end()) {
+            Vector3 position{ 0, 0, 0 };
+            Vector3 target{ 0, 0, -1 };
+            Vector3 up{ 0, 1, 0 };
             auto position_it = lookat_it->find("position");
             auto target_it = lookat_it->find("target");
             auto up_it = lookat_it->find("up");
@@ -219,9 +240,21 @@ Matrix4x4 parse_transformation(const json &node) {
             if (up_it != lookat_it->end()) {
                 up = normalize(Vector3{
                     (*up_it)[0], (*up_it)[1], (*up_it)[2]
-                });
+                    });
             }
-            // TODO (HW3.3): construct a lookat matrix and composite with F
+            Vector3 d = normalize(target - position);
+            Vector3 r = normalize(cross(d, up));
+            Vector3 u = cross(r, d);
+
+            Matrix4x4 lookatMatrix(
+                r.x, u.x, -d.x, position.x,
+                r.y, u.y, -d.y, position.y,
+                r.z, u.z, -d.z, position.z,
+                0.0, 0.0, 0.0, 1.0
+            );
+
+            F = lookatMatrix * F;
+
         }
     }
     return F;

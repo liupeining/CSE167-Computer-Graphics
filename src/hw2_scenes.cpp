@@ -115,7 +115,7 @@ TriangleMesh mesh3 {
 std::vector<TriangleMesh> meshes = {mesh0, mesh1, mesh2, mesh3};
 
 TriangleMesh parse_ply(const fs::path &filename) {
-    std::ifstream ifs(filename);
+    std::ifstream ifs(filename, std::ios::binary);
     tinyply::PlyFile ply_file;
     ply_file.parse_header(ifs);
 
@@ -140,6 +140,10 @@ TriangleMesh parse_ply(const fs::path &filename) {
     ply_file.read(ifs);
 
     TriangleMesh mesh;
+    if (!vertices) {
+        Error("Vertices data is null!");
+        return {};  
+    }
     mesh.vertices.resize(vertices->count);
     if (vertices->t == tinyply::Type::FLOAT32) {
         float *data = (float*)vertices->buffer.get();
@@ -235,28 +239,46 @@ Matrix4x4 parse_transformation(const json &node) {
         // Transformation not specified, return identity.
         return F;
     }
-
     for (auto it = transform_it->begin(); it != transform_it->end(); it++) {
         if (auto scale_it = it->find("scale"); scale_it != it->end()) {
-            Vector3 scale = Vector3{
-                (*scale_it)[0], (*scale_it)[1], (*scale_it)[2]
-            };
-            // TODO (HW2.4): construct a scale matrix and composite with F
-            UNUSED(scale); // silence warning, feel free to remove it
+
+            Vector3 scale = Vector3{ (*scale_it)[0], (*scale_it)[1], (*scale_it)[2] };
+            Matrix4x4 scaleMatrix(
+                scale.x, 0.0, 0.0, 0.0,
+                0.0, scale.y, 0.0, 0.0,
+                0.0, 0.0, scale.z, 0.0,
+                0.0, 0.0, 0.0, 1.0
+            );
+            F = scaleMatrix * F;
+
         } else if (auto rotate_it = it->find("rotate"); rotate_it != it->end()) {
             Real angle = (*rotate_it)[0];
             Vector3 axis = normalize(Vector3{
                 (*rotate_it)[1], (*rotate_it)[2], (*rotate_it)[3]
             });
-            // TODO (HW2.4): construct a rotation matrix and composite with F
-            UNUSED(angle); // silence warning, feel free to remove it
-            UNUSED(axis); // silence warning, feel free to remove it
+            Real radians = angle * c_PI / 180.0;
+            Real c = cos(radians);
+            Real s = sin(radians);
+            Matrix4x4 rotateMatrix(
+                axis.x * axis.x + (1 - axis.x * axis.x) * c, axis.x * axis.y * (1 - c) - axis.z * s,    axis.x * axis.z * (1 - c) + axis.y * s, 0.0,
+                axis.x * axis.y * (1 - c) + axis.z * s,     axis.y * axis.y + (1 - axis.y * axis.y) * c, axis.y * axis.z * (1 - c) - axis.x * s, 0.0,
+                axis.x * axis.z * (1 - c) - axis.y * s,     axis.y * axis.z * (1 - c) + axis.x * s,     axis.z * axis.z + (1 - axis.z * axis.z) * c, 0.0,
+                0.0, 0.0, 0.0, 1.0
+            );
+            F = rotateMatrix * F;
+
         } else if (auto translate_it = it->find("translate"); translate_it != it->end()) {
             Vector3 translate = Vector3{
                 (*translate_it)[0], (*translate_it)[1], (*translate_it)[2]
             };
-            // TODO (HW2.4): construct a translation matrix and composite with F
-            UNUSED(translate); // silence warning, feel free to remove it
+            Matrix4x4 translateMatrix(
+                1.0, 0.0, 0.0, translate.x,
+                0.0, 1.0, 0.0, translate.y,
+                0.0, 0.0, 1.0, translate.z,
+                0.0, 0.0, 0.0, 1.0
+            );
+            F = translateMatrix * F;
+
         } else if (auto lookat_it = it->find("lookat"); lookat_it != it->end()) {
             Vector3 position{0, 0, 0};
             Vector3 target{0, 0, -1};
@@ -279,7 +301,19 @@ Matrix4x4 parse_transformation(const json &node) {
                     (*up_it)[0], (*up_it)[1], (*up_it)[2]
                 });
             }
-            // TODO (HW2.4): construct a lookat matrix and composite with F
+            Vector3 d = normalize(target - position);
+            Vector3 r = normalize(cross(d, up));
+            Vector3 u = cross(r, d);
+
+            Matrix4x4 lookatMatrix(
+                r.x, u.x, -d.x, position.x,
+                r.y, u.y, -d.y, position.y,
+                r.z, u.z, -d.z, position.z,
+                0.0, 0.0, 0.0, 1.0
+            );
+
+            F = lookatMatrix * F;
+
         }
     }
     return F;
@@ -300,7 +334,6 @@ Scene parse_scene(const fs::path &filename) {
         Error("Scene does not contain the field \"camera\".");
         return scene;        
     }
-
     auto res = camera->find("resolution");
     if (res == camera->end()) {
         Error("Camera does not contain the field \"resolution\".");
@@ -372,7 +405,6 @@ Scene parse_scene(const fs::path &filename) {
                 }
             }
         }
-        
         mesh.model_matrix = parse_transformation(*it);
         scene.meshes.push_back(mesh);
     }
@@ -411,5 +443,6 @@ std::ostream& operator<<(std::ostream &os, const Scene &scene) {
     os << "]";
     return os;
 }
+
 
 } // namespace hw2
